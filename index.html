@@ -67,5 +67,6 @@ app.innerHTML=`<h2>Dashboard</h2><p>${all.length} entreprise(s). Ouvrez leur car
 let ev;addEventListener('beforeinstallprompt',e=>{e.preventDefault();ev=e});
 $('#inst').onclick=()=>ev?ev.prompt():alert('Ouvrez le menu du navigateur, puis « Ajouter à l’écran d’accueil ».');
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
-start();
-</script></body></html>
+</script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="v2.js"></script></body></html>
