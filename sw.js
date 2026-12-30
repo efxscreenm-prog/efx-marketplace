@@ -1,51 +1,34 @@
-addEventListener('unhandledrejection',e=>{$('#err').textContent='Erreur : '+(e.reason?.message||e.reason)});
-const lib=src=>new Promise((ok,no)=>{if(document.querySelector(`script[src="${src}"]`))return ok();const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.append(s)});
-async function readRows(file){const wb=XLSX.read(await file.arrayBuffer());return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:'',raw:false})}
-const when=d=>d?new Date(d).toLocaleDateString('fr'):'';
-function inner(){if(history.state&&!history.state.x)history.pushState({...history.state,x:1,d:++depth},'');$('#sub').innerHTML=''}
-function hub(c){const own=admin||c.owner===user.id;return'<div class="box">'+btn('📢 Annonces et évènements',()=>posts(c))+(own?btn('📥 Demandes reçues',()=>requests(c))+btn('👥 Discussion employés',()=>chat(c,'employés'))+btn('🔗 Relations et transferts',()=>relations(c)):btn('🛒 Acheter',()=>ask(c,'Achat'))+btn('💼 Demander un emploi',()=>ask(c,'Emploi'))+btn('📥 Mes demandes',()=>requests(c))+btn('👥 Espace employés',()=>chat(c,'employés')))+btn('💬 Discussion clients',()=>chat(c,'clients'))+btn('🛠️ SAV',()=>chat(c,'sav'))+'</div>'}
-const show7=show;show=async t=>{await show7(t);app.insertAdjacentHTML('afterbegin',hub(cur));
-if(['Articles','Mouvements','Services','Clients','RH','Ressources'].includes(t)&&(admin||cur.owner===user.id)){const c=cur;
-app.insertAdjacentHTML('beforeend','<div class="box">'+btn('📷 Ajouter par QR code',()=>scan(t,c))+'<div id="qr"></div></div>');
-if(t==='Mouvements'){app.insertAdjacentHTML('beforeend','<label class="box">Importer un fichier Excel (colonnes : Code, Sens, Quantité)<input type="file" accept=".xlsx,.xls,.csv" id="xm"></label>');$('#xm').onchange=async e=>{await moves(c,await readRows(e.target.files[0]));show(t)}}}};
-async function moves(c,rows){const A=await q(db.from('mp_articles').select().eq('company_id',c.id)),bad=[];for(const r of rows){const a=A.find(x=>x.code===String(r.Code).trim()),k=String(r.Sens).toLowerCase().startsWith('e')?'entrée':'sortie';if(!a||!(+r['Quantité']>0)){bad.push(r.Code);continue}await q(db.from('mp_moves').insert({company_id:c.id,article_id:a.id,kind:k,qty:+r['Quantité']}))}alert(bad.length?'Lignes ignorées : '+bad.join(', '):'Mouvements enregistrés')}
-async function scan(t,c){await lib('https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js');const r=new Html5Qrcode('qr');
-await r.start({facingMode:'environment'},{fps:10,qrbox:220},async txt=>{await r.stop();let o;try{o=JSON.parse(txt)}catch{return alert('QR non reconnu. Contenu attendu, par exemple : {"Nom":"Riz","Type":"Vivres","Prix":500}')}
-if(!confirm('Ajouter : '+txt+' ?'))return;if(t==='Mouvements'){await moves(c,[o]);show(t)}else await importXl(t,c,null,o)})}
+const first=location.hash;
+const go=h=>{history.pushState(null,'',h);start()};
+function authPage(){const signup=location.hash==='#/inscription';if(!signup&&location.hash!=='#/connexion')history.replaceState(null,'','#/connexion');
+view=null;user=null;$('#nav').innerHTML='';$('#sub').innerHTML='';
+const i=(id,label,type='text')=>`<label>${label}<input id="${id}" type="${type}"></label>`;
+app.innerHTML=`<div class="box" style="max-width:420px;margin:auto"><h2>${signup?'Créer un compte':'Connexion'}</h2>${signup?i('an','Nom complet')+i('ap','Téléphone','tel')+'<label>Type de compte<select id="ak"><option value="particulier">Particulier</option><option value="entreprise">Entreprise</option></select></label>':''}${i('em','E-mail','email')}${i('pw','Mot de passe (6 caractères min.)','password')}
+<button id="go">${signup?'S’inscrire':'Se connecter'}</button><p><a href="${signup?'#/connexion':'#/inscription'}">${signup?'J’ai déjà un compte':'Créer un compte'}</a></p>${signup?'':'<button id="again">Renvoyer l’e-mail de confirmation</button>'}</div>`;
+$('#go').onclick=async()=>{const email=$('#em').value.trim(),password=$('#pw').value;if(!email||password.length<6)return alert('Saisissez votre e-mail et un mot de passe de 6 caractères au moins.');
+if(!signup){await q(db.auth.signInWithPassword({email,password}));return go('#/home')}
+if(!$('#an').value.trim())return alert('Saisissez votre nom.');
+const r=await q(db.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname,data:{name:$('#an').value.trim(),phone:$('#ap').value,kind:$('#ak').value}}}));
+if(r.session)return go('#/home');alert('Compte créé. Confirmez votre e-mail, puis connectez-vous.');go('#/connexion')};
+if($('#again'))$('#again').onclick=async()=>{await q(db.auth.resend({type:'signup',email:$('#em').value,options:{emailRedirectTo:location.origin+location.pathname}}));alert('E-mail envoyé.')}}
+const start7=start;start=async()=>{const u=(await db.auth.getUser()).data.user;if(!u)return authPage();await start7()};
+addEventListener('hashchange',()=>{if(!user&&/^#\/(connexion|inscription)$/.test(location.hash))authPage()});
 
-async function posts(c){inner();view=()=>posts(c);let x=db.from('mp_posts').select().order('created_at',{ascending:false});if(c)x=x.eq('company_id',c.id);const D=await q(x),own=c&&(admin||c.owner===user.id);
-app.innerHTML=`<h2>📢 Annonces et évènements ${c?'– '+h(c.name):''}</h2>`+(own?btn('Publier',()=>form('Publication',[['Type',['Annonce','Appel d’offres','Évènement','Direct']],'Titre','Détails','Date prévue'],async v=>{await q(db.from('mp_posts').insert({company_id:c.id,type:v[0],title:v[1],body:v[2],event_date:v[3]}));posts(c)})):'')+D.map(p=>{const co=all.find(a=>a.id===p.company_id);return`<div class="box"><b>${h(p.type)} : ${h(p.title)}</b><p>${h(co?.name)} · ${when(p.event_date)}</p><p>${h(p.body)}</p>${btn('Participer',async()=>{await q(db.from('mp_joins').insert({post_id:p.id}));alert('Participation enregistrée')})}${p.type==='Direct'&&co?btn('🔴 Rejoindre le direct',()=>chat(co,'clients')):''}${own?btn('Participants',async()=>{const J=await q(db.from('mp_joins').select().eq('post_id',p.id));alert(J.map(j=>j.author).join('\n')||'Aucun participant')}):''}</div>`}).join('')}
-function ask(c,type){form(type+' – '+h(c.name),[type==='Achat'?'Article ou service et quantité':'Poste recherché et parcours'],async v=>{await q(db.from('mp_requests').insert({company_id:c.id,type,detail:v[0]}));alert('Demande envoyée')})}
-async function requests(c){inner();view=()=>requests(c);const own=admin||c.owner===user.id,D=await q(db.from('mp_requests').select().eq('company_id',c.id));
-app.innerHTML='<h2>📥 Demandes</h2>'+table(['De','Type','Détail','Statut',''],D.map(r=>[h(r.author),h(r.type),h(r.detail),h(r.status),own?['acceptée','refusée'].map(s=>btn(s==='acceptée'?'Accepter':'Refuser',async()=>{await q(db.from('mp_requests').update({status:s}).eq('id',r.id));requests(c)})).join(''):'']))}
-async function relations(c){inner();view=()=>relations(c);const L=await q(db.from('mp_links').select().eq('company_id',c.id)),others=all.filter(a=>a.id!==c.id).map(a=>[a.id,a.name]);
-if(!others.length)return app.innerHTML='<p class="box">Aucune autre entreprise pour le moment.</p>';
-app.innerHTML='<h2>🔗 Relations</h2>'+btn('Attribuer un statut',()=>form('Statut',[['Entreprise',others],['Statut',['partenaire','investisseur','associé','fournisseur']]],async v=>{await q(db.from('mp_links').upsert({company_id:c.id,other_id:v[0],status:v[1]}));relations(c)}))+btn('Transférer un client',()=>form('Transfert',[['Vers',others],'Nom du client','Téléphone','Service ou produit recherché'],async v=>{await q(db.from('mp_partnerships').insert({from_company:c.id,to_company:v[0],type:'Transfert de client',details:`${v[1]}, ${v[2]} : ${v[3]}`}));alert('Client transféré (avec son accord)')}))+table(['Entreprise','Statut'],L.map(l=>[h(all.find(a=>a.id===l.other_id)?.name),h(l.status)]))}
+const dialogLegal=legal;legal=t=>{if($('.slide'))return dialogLegal(t);if(user)inner('legal-'+t,null);view=null;app.innerHTML=`<div class="box"><h2>${h(t)}</h2><p>${h(PAGES[t])}</p></div>`};
+window.page=async()=>{const s=history.state,c=all.find(x=>x.id===s.c),p=s.p,was=popping;popping=true;
+try{if(p==='annonces')await posts(c);else if(p.startsWith('legal-'))legal(p.slice(6));else if(!c)home();else if(p==='demandes')await requests(c);else if(p==='relations')await relations(c);else await chat(c,p.slice(6))}finally{popping=was}};
+async function route(hash){const[,n,a,b]=hash.split('/').map(decodeURIComponent);if(!user||!n)return;
+if(n==='p'){history.replaceState({n:'page',p:a,c:b||null,d:1},'',hash);await window.page()}
+else if(n==='show'){cur=all.find(c=>c.id===a);if(cur)await show(b)}
+else if(['profile','notifs','dashboard','followers','mySpace','subscribe'].includes(n))await window[n]()}
+$('header').insertAdjacentHTML('beforeend','<button id="newtab">↗ Nouvel onglet</button>');$('#newtab').onclick=()=>window.open(location.href,'_blank');
 
-let room=null;
-async function chat(c,r){inner();view=null;room={c,r};app.innerHTML=`<h2>${h(c.name)} – ${h(r)}</h2>${btn('🎥 Réunion vidéo',()=>live(c,r,true))}${btn('🎙️ Réunion audio',()=>live(c,r,false))}${(admin||c.owner===user.id)&&r!=='clients'?btn('Ajouter un membre',()=>form('Membre',['Matricule'],async v=>{await q(db.rpc('mp_add_member',{c:c.id,m:v[0],r}));alert('Membre ajouté')})):''}<div id="live"></div><div class="box" id="msgs"></div><input id="msg" placeholder="Votre message">${btn('Envoyer',async()=>{const t=$('#msg').value.trim();if(!t)return;await q(db.from('mp_chat').insert({company_id:c.id,room:r,body:t}));$('#msg').value='';load()})}`;load()}
-async function load(){if(!room||!$('#msgs'))return;const D=await q(db.from('mp_chat').select().eq('company_id',room.c.id).eq('room',room.r).order('created_at'));$('#msgs').innerHTML=D.map(m=>`<p><b>${h(m.author)}</b> : ${h(m.body)}</p>`).join('')||'Aucun message. L’accès est réservé aux personnes autorisées.'}
-db.channel('mpc').on('postgres_changes',{event:'INSERT',schema:'public',table:'mp_chat'},load).subscribe();
-
-async function live(c,r,video){const box=$('#live');if(box.firstChild)return;const stream=await navigator.mediaDevices.getUserMedia({audio:true,video});await db.realtime.setAuth();
-const id=Math.random().toString(36).slice(2),peers={},ch=db.channel(`live:${c.id}:${r}`,{config:{private:true}}),send=(event,payload)=>ch.send({type:'broadcast',event,payload:{...payload,from:id}});
-const tile=(k,s)=>{let v=box.querySelector('#v'+k);if(!v){v=document.createElement('video');v.id='v'+k;v.autoplay=v.playsInline=true;v.style.cssText='width:48%;background:#000';box.append(v)}v.srcObject=s;return v};tile(id,stream).muted=true;
-const stop=()=>{obs.disconnect();stream.getTracks().forEach(t=>t.stop());Object.values(peers).forEach(p=>p.close());db.removeChannel(ch);box.innerHTML=''},obs=new MutationObserver(()=>{if(!box.isConnected)stop()});obs.observe(app,{childList:true});
-box.insertAdjacentHTML('beforeend',btn('⏹ Quitter la réunion',stop)+'<br>');
-const peer=k=>peers[k]||(peers[k]=(()=>{const p=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});stream.getTracks().forEach(t=>p.addTrack(t,stream));p.onicecandidate=e=>e.candidate&&send('sig',{to:k,ice:e.candidate});p.ontrack=e=>tile(k,e.streams[0]);p.onconnectionstatechange=()=>{if(['failed','closed','disconnected'].includes(p.connectionState))box.querySelector('#v'+k)?.remove()};return p})());
-let chain=Promise.resolve();const queue=f=>chain=chain.then(f).catch(console.error);
-ch.on('broadcast',{event:'hi'},({payload:m})=>queue(async()=>{const p=peer(m.from);await p.setLocalDescription(await p.createOffer());send('sig',{to:m.from,sdp:p.localDescription})}))
-.on('broadcast',{event:'sig'},({payload:m})=>queue(async()=>{if(m.to!==id)return;const p=peer(m.from);if(m.ice)return p.addIceCandidate(m.ice);await p.setRemoteDescription(m.sdp);if(m.sdp.type==='offer'){await p.setLocalDescription(await p.createAnswer());send('sig',{to:m.from,sdp:p.localDescription})}}))
-.subscribe(s=>{if(s==='SUBSCRIBED')send('hi',{});if(s==='CHANNEL_ERROR'){alert('Accès à la réunion refusé ou connexion impossible.');stop()}})}
-
-// Lecteur multimédia et de documents
-app.addEventListener('click',async e=>{const a=e.target.closest('a[href]');if(!a)return;const u=a.href,x=u.split('?')[0].split('.').pop().toLowerCase();
-const tag=/^(png|jpe?g|gif|webp)$/.test(x)?'img':/^(mp4|webm|mov)$/.test(x)?'video':/^(mp3|wav|ogg|m4a|aac)$/.test(x)?'audio':/^(pdf|txt)$/.test(x)?x:null;if(!tag)return;e.preventDefault();
-const d=$('#dlg');d.innerHTML=`<div id="player"></div><a href="${h(u)}" download>Télécharger</a> <button onclick="dlg.close()">Fermer</button>`;d.onclose=()=>{d.innerHTML=''};d.showModal();const P=$('#player');
-if(tag==='txt')P.innerHTML=`<pre style="white-space:pre-wrap">${h(await(await fetch(u.split('?')[0])).text())}</pre>`;
-else if(tag==='pdf'){const base='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';await lib(base+'pdf.min.js');pdfjsLib.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.js';const doc=await pdfjsLib.getDocument({url:u.split('?')[0],isEvalSupported:false}).promise;for(let i=1;i<=doc.numPages;i++){const pg=await doc.getPage(i),vp=pg.getViewport({scale:1.3}),cv=document.createElement('canvas');cv.width=vp.width;cv.height=vp.height;cv.style.width='100%';P.append(cv);await pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise}}
-else{const m=document.createElement(tag);m.src=u.split('?')[0];m.controls=true;m.style.width='100%';P.append(m)}});
-
-const home7=home;home=async()=>{const p=home7();$('#nav').innerHTML+=btn('📢 Annonces',()=>posts());await p};
-CDC.forEach(x=>{if(!x[0].startsWith('Envoi'))x[1]=1});
-start();
+const LABEL={companies:'Entreprises',articles:'Articles',moves:'Mouvements',records:'Fiches',media:'Médias',posts:'Annonces',requests:'Demandes',partnerships:'Partenariats',messages:'Messages',chat:'Discussions',follows:'Abonnés',feedback:'Avis',payments:'Abonnements entreprises',upayments:'Abonnements particuliers',methods:'Moyens de paiement'};
+async function manage(t){const D=await q(db.from('mp_'+t).select().limit(500)),box=$('#all');
+const text=r=>Object.entries(r).filter(([k])=>!/(^id$|_id$|_company$|^owner$|_at$)/.test(k)).map(([k,v])=>`${k} : ${typeof v==='object'?JSON.stringify(v):v}`).join(' | ');
+const target=(x,r)=>r.id?x.eq('id',r.id):x.match({user_id:r.user_id,company_id:r.company_id});
+box.innerHTML=table(['Contenu',''],D.map(r=>{const keys=Object.keys(r).filter(k=>['name','title','body','detail','details','price','reference','message','type','activity'].includes(k));
+return[h(text(r)),(keys.length?btn('Modifier',()=>form('Modifier',keys.map(k=>[k,null,r[k]??'']),async v=>{await q(target(db.from('mp_'+t).update(Object.fromEntries(keys.map((k,i)=>[k,v[i]]))),r));manage(t)})):'')+btn('Supprimer',async()=>{if(confirm('Supprimer définitivement ?')){await q(target(db.from('mp_'+t).delete(),r));manage(t)}})]}))}
+const dash7=dashboard;dashboard=async()=>{await dash7();if(!admin)return;app.insertAdjacentHTML('beforeend','<h3>Tout gérer</h3><div>'+Object.entries(LABEL).map(([t,l])=>btn(l,()=>manage(t))).join('')+'</div><div id="all"></div>')};
+CDC.push(['Pages d’inscription et de connexion, adresse par page, gestion complète, notifications de toutes les actions',1]);
+start().then(()=>route(first));
